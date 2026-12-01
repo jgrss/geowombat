@@ -53,6 +53,8 @@ docs = [
     # and conflicts with sphinx-book-theme 1.x. Keep on the 6.x line.
     "sphinx>=6.0,<7",
     "sphinx-automodapi",
+    # automodsumm fails with "No module named six" without this.
+    "six",
     "sphinxcontrib-bibtex>=2.5.0",
     "sphinx_tabs",
     "pydata-sphinx-theme==0.13.1",
