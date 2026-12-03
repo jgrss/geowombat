@@ -20,6 +20,11 @@ authors:
     affiliation: 3
   - name: Sharon Xu
     affiliation: 4
+reviewers:
+  - github: Zeitsperre
+    given-names: Trevor James
+    surname: Smith
+    orcid: 0000-0001-5393-8359
 affiliations:
   - name: Independent Researcher, Brisbane, Australia
     index: 1
