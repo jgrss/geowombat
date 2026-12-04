@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
   id-token: write
 
 jobs:
@@ -24,9 +25,9 @@ jobs:
           fetch-depth: 0  # semantic-release needs full history + tags
 
       # python-semantic-release owns the whole flow: determine the next
-      # version from commit messages, update CHANGELOG.md, commit it,
-      # create + push the tag, and create the GitHub release (which
-      # triggers publish.yml). This is idempotent — if no feat/fix/perf
+      # version from commit messages, update CHANGELOG.md,
+      # create + push the tag, and create the GitHub release.
+      # This is idempotent — if no feat/fix/perf
       # commit has landed since the last tag it is a no-op, and it never
       # re-tags an already-released version (the bug that broke the
       # previous --print + manual-tag approach when v2.4.0 existed).
@@ -35,7 +36,7 @@ jobs:
       # write descriptive Conventional-Commit messages / PR squash bodies
       # — those become the release notes. PSR inserts new version
       # sections at the `<!-- version list -->` marker in CHANGELOG.md
-      # and pushes a `chore(release): vX.Y.Z` commit back to main.
+      # for the release notes.
       # Tag-only release strategy (restores the working pre-#353 behavior):
       # `commit: false` means PSR does NOT create/push a changelog commit
       # back to `main`, so it never hits branch protection (GH006). It
@@ -43,19 +44,22 @@ jobs:
       # release, whose body carries the generated changelog. This works
       # with the default GITHUB_TOKEN because tags are not branch-protected.
       #
-      # Uses GW_TOKEN (a PAT with Contents: write) rather than the default
-      # GITHUB_TOKEN so that the GitHub release PSR creates TRIGGERS
-      # publish.yml (GITHUB_TOKEN cannot trigger other workflows, which is
-      # why PyPI silently stopped publishing after 2.2.0.1). No branch-
-      # protection bypass is required here because `commit: false` means
-      # nothing is pushed to `main` — only the tag + release, which
-      # protection does not cover.
+      # GITHUB_TOKEN-created releases do not trigger release workflows,
+      # so publish.yml is explicitly dispatched for the new tag below.
       - name: Python Semantic Release
+        id: release
         uses: python-semantic-release/python-semantic-release@v9
         with:
-          github_token: ${{ secrets.GW_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           changelog: "true"
           commit: "false"
           tag: "true"
           push: "true"
           vcs_release: "true"
+
+      - name: Dispatch PyPI publication
+        if: steps.release.outputs.released == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: gh workflow run publish.yml --ref "$RELEASE_TAG"
