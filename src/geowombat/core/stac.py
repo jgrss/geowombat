@@ -1,5 +1,6 @@
 import concurrent.futures
 import enum
+import re
 import typing as T
 import warnings
 from pathlib import Path as _Path
@@ -439,11 +440,21 @@ def merge_stac(
     )
 
 
+def _safe_filename(name: str) -> str:
+    """Replaces path separators and other unsafe characters in a file name.
+
+    Item ids and asset names come from the STAC server, so they must not be
+    able to point outside of the download directory.
+    """
+    return re.sub(r'[^A-Za-z0-9._-]', '_', name).lstrip('.')
+
+
 def _download_worker(item, extra: str, out_path: _Path) -> dict:
     """Downloads a single STAC item 'extra'."""
     df_dict = {'id': item.id}
     url = item.assets[extra].to_dict()['href']
-    out_name = out_path / f"{item.id}_{_Path(url.split('?')[0]).name}"
+    file_name = _Path(url.split('?')[0]).name
+    out_name = out_path / _safe_filename(f"{item.id}_{file_name}")
     df_dict[extra] = str(out_name)
     if not out_name.is_file():
         wget.download(url, out=str(out_name), bar=None)

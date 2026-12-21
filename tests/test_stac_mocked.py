@@ -1,6 +1,8 @@
 # flake8: noqa
 
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import numpy as np
@@ -18,6 +20,7 @@ from geowombat.core.stac import (
     open_stac,
     composite_stac,
     _Client,
+    _download_worker,
     _is_hls,
     _open_stac_multiband_asset,
     _translate_hls_bands,
@@ -1246,6 +1249,65 @@ class TestNAIPMultibandAssetKey(unittest.TestCase):
         urls, _ = self._run_with_bands([])
         for url in urls:
             self.assertEqual(url, 'https://example.test/naip/scene.tif')
+
+
+@unittest.skipUnless(STAC_AVAILABLE, "STAC dependencies not installed")
+class TestDownloadWorkerPaths(unittest.TestCase):
+    """Server-supplied names must not escape ``out_path`` (GH #385)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.out_path = self.root / 'a' / 'downloads'
+        self.out_path.mkdir(parents=True)
+
+    def _download(self, item_id, href='https://example.test/LC08_MTL.txt'):
+        """Run the worker, writing a stub file in place of the download."""
+        item = MagicMock()
+        item.id = item_id
+        item.assets = {'mtl': MagicMock()}
+        item.assets['mtl'].to_dict.return_value = {'href': href}
+
+        with patch(
+            'geowombat.core.stac.wget.download',
+            side_effect=lambda url, out, bar=None: Path(out).write_text('x'),
+        ):
+            return _download_worker(item, 'mtl', self.out_path)
+
+    def _assert_contained(self, result):
+        written = [p for p in self.root.rglob('*') if p.is_file()]
+        self.assertEqual(len(written), 1)
+        self.assertEqual(written[0].parent, self.out_path)
+        self.assertEqual(Path(result['mtl']), written[0])
+
+    def test_normal_id_keeps_file_name(self):
+        item_id = 'LC08_L2SP_042034_20240101_02_T1'
+        result = self._download(item_id)
+        self.assertEqual(
+            result,
+            {
+                'id': item_id,
+                'mtl': str(self.out_path / f'{item_id}_LC08_MTL.txt'),
+            },
+        )
+
+    def test_parent_traversal_id_is_contained(self):
+        result = self._download('../evil')
+        self._assert_contained(result)
+        # The caller matches results to items by the original id
+        self.assertEqual(result['id'], '../evil')
+
+    def test_absolute_id_is_contained(self):
+        self._assert_contained(self._download(str(self.root / 'evil')))
+
+    def test_backslashes_are_replaced(self):
+        """Backslashes are path separators on Windows."""
+        result = self._download(
+            '..\\evil', href='https://example.test/..\\..\\job'
+        )
+        self._assert_contained(result)
+        self.assertNotIn('\\', Path(result['mtl']).name)
 
 
 if __name__ == '__main__':
